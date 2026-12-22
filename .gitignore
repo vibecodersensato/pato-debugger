@@ -9,7 +9,9 @@ __MACOSX/
 Thumbs.db
 *.log
 
-# TODO(projeto): entradas específicas da stack
+node_modules/
+dist/
+coverage/
 
 # Local tooling, never published
 AGENTS.md
