@@ -1,6 +1,12 @@
-# TODO(projeto): nome do projeto
+# Pato Debugger
 
-TODO(projeto): descrição pública
+Um jogo gratuito de física em visão isométrica de ângulo único, em português do Brasil e com suporte offline, feito para quem trabalha ou estuda tecnologia. Lance um pato de borracha a partir da porta USB para eliminar bugs em uma placa-mãe repleta de peças interativas e reações em cadeia, sem propaganda e sem cara de aula disfarçada.
+
+## Para quem é
+
+- **Pessoa de tecnologia numa pausa:** quer rir e relaxar por alguns minutos entre tarefas, sem anúncios.
+- **Caçador de recordes:** quer encontrar o lançamento perfeito, provocar a maior reação em cadeia e superar a própria marca.
+- **Autor de fases novas:** quer criar novas fases e confirmar que todas têm solução válida antes de publicar.
 
 ## Este projeto foi criado com Urdume
 
