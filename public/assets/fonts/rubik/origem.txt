@@ -1,0 +1,6 @@
+Família: Rubik
+Origem: Google Fonts (fonts.googleapis.com)
+Formato: woff2
+Pesos: 400,500,600
+Subconjuntos: latin-ext, latin
+Licença: OFL.txt

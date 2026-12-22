@@ -1,0 +1,7 @@
+Família: Material Symbols Outlined
+Origem: Google Fonts (fonts.googleapis.com)
+Formato: woff2
+Pesos: eixos opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200
+Ícones: 24 (só os usados nas telas)
+Subconjuntos: todos (arquivo completo)
+Licença: LICENSE.txt
