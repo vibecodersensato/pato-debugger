@@ -64,7 +64,13 @@ export function mountHud(boardScene) {
   });
   forceBadge.textContent = 'Força 14/20';
 
-  leftGroup.append(brand, ducksBadge, bugsBadge, scoreBadge, forceBadge);
+  const perfBadge = createElement('div', 'hud-stat', {
+    'aria-live': 'polite',
+    hidden: 'true',
+  });
+  perfBadge.textContent = 'Partículas reduzidas';
+
+  leftGroup.append(brand, ducksBadge, bugsBadge, scoreBadge, forceBadge, perfBadge);
 
   const rightGroup = createElement('div', 'hud-group');
 
@@ -203,6 +209,7 @@ export function mountHud(boardScene) {
     scoreBadge.textContent = `${state.score} pts`;
     forceBadge.textContent =
       state.forceLevel > 0 ? `Força ${state.forceLevel}/20` : 'Força mínima';
+    perfBadge.hidden = state.qualityMode !== 'reduced';
 
     size10Btn.setAttribute('aria-pressed', String(state.boardKey === '10x10'));
     size14Btn.setAttribute('aria-pressed', String(state.boardKey === '14x14'));

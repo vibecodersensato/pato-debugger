@@ -19,6 +19,7 @@ Um jogo gratuito de física em visão isométrica de ângulo único, em portugu�
 - **Peças interativas da placa-mãe:** usar dissipadores para ricochetes, estourar capacitores em cadeia (em batidas fortes), ganhar impulso na tecla mecânica, aproveitar o empurrão da ventoinha e lidar com o freio da pasta térmica.
 - **Bugs e Funcionalidade:** eliminar bugs comuns (1 golpe), bugs teimosos (2 golpes com indicação visual de dano) e bugs intermitentes (alternando entre visível e sumido a cada 2 segundos, mas atingíveis por explosão), desviando da Funcionalidade com crachá (que desconta 200 pontos sem precisar ser removida).
 - **Pontuação e estrelas:** somar pontos crescentes por lançamento, ganhar bônus por patos economizados e conferir o cartão de resultado com 1 a 3 estrelas.
+- **Efeitos visuais e fluidez automática:** faíscas, fumaça, parafusos e penas do pato proporcionais à força da batida, tremor breve e câmera lenta em grandes reações em cadeia (respeitando a preferência de movimento reduzido do aparelho) e redução automática de partículas em caso de engasgo, sem alterar a física.
 
 ## Como é feito
 

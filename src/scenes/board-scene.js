@@ -7,7 +7,13 @@ import {
   raycastFirstHit,
   speedForForceLevel,
 } from '../logic/aim.js';
+import {
+  PARTICLE_CAP_NORMAL,
+  createCameraEffects,
+  createParticlePool,
+} from '../logic/effects.js';
 import { boardToScreen, computeBoardLayout, depthOf, screenToBoard } from '../logic/iso.js';
+import { createPerformanceGuard } from '../logic/performance-guard.js';
 import {
   countRemainingBugs,
   createSimulation,
@@ -62,6 +68,13 @@ export class BoardScene extends Phaser.Scene {
     this.lastEventLabel = '';
     this.featureHitNotice = false;
     this.explosionRings = [];
+    this.particles = createParticlePool(PARTICLE_CAP_NORMAL);
+    this.perfGuard = createPerformanceGuard();
+    const prefersReduced =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.cameraEffects = createCameraEffects({ reducedMotion: prefersReduced });
     this.onStateChange = null;
   }
 
@@ -129,6 +142,8 @@ export class BoardScene extends Phaser.Scene {
     resetSimulation(this.sim, DEMO_BOARDS[key]);
     this.isDragging = false;
     this.explosionRings = [];
+    this.particles.clear();
+    this.cameraEffects.reset();
     this.featureHitNotice = false;
     this.lastEventLabel = `Placa ${DEMO_BOARDS[key].label}`;
     this.recomputeLayout();
@@ -140,6 +155,8 @@ export class BoardScene extends Phaser.Scene {
     resetSimulation(this.sim, DEMO_BOARDS[this.boardKey]);
     this.isDragging = false;
     this.explosionRings = [];
+    this.particles.clear();
+    this.cameraEffects.reset();
     this.featureHitNotice = false;
     this.lastEventLabel = 'Placa reiniciada';
     this.emitState();
@@ -220,6 +237,7 @@ export class BoardScene extends Phaser.Scene {
       lastLaunchSummary: this.sim.lastLaunchSummary,
       boardResult: this.sim.boardResult,
       featureHitNotice: this.featureHitNotice,
+      qualityMode: this.perfGuard.mode,
       forceLevel: pullAim.valid ? pullAim.forceLevel : 0,
       isDragging: this.isDragging,
       hasLastAim: Boolean(this.sim.lastAim),
@@ -231,6 +249,19 @@ export class BoardScene extends Phaser.Scene {
 
   update(_time, delta) {
     const dtSec = delta / 1000;
+    const prevMode = this.perfGuard.mode;
+    const hasActiveEffects =
+      this.particles.activeCount > 0 ||
+      this.explosionRings.length > 0 ||
+      this.sim.phase === 'flying';
+    this.perfGuard.recordFrame(delta, hasActiveEffects);
+    this.particles.setActiveCap(this.perfGuard.maxParticles);
+    if (this.perfGuard.mode !== prevMode) {
+      this.emitState();
+    }
+
+    this.cameraEffects.step(dtSec);
+    this.particles.step(dtSec);
 
     if (this.explosionRings.length > 0) {
       for (const ring of this.explosionRings) {
@@ -239,8 +270,13 @@ export class BoardScene extends Phaser.Scene {
       this.explosionRings = this.explosionRings.filter((r) => r.age < r.duration);
     }
 
+    const density = this.perfGuard.densityScale;
     if (this.sim.phase === 'flying') {
-      const result = stepSimulation(this.sim, dtSec);
+      const result = stepSimulation(this.sim, dtSec * this.cameraEffects.getTimeScale());
+
+      for (const imp of result.impacts) {
+        this.particles.emitImpact(imp.x, imp.y, imp.speed, imp.hitType, density);
+      }
       if (result.explosions.length > 0) {
         for (const exp of result.explosions) {
           this.explosionRings.push({
@@ -250,8 +286,17 @@ export class BoardScene extends Phaser.Scene {
             age: 0,
             duration: 0.35,
           });
+          this.particles.emitExplosion(exp.x, exp.y, density);
         }
+        this.cameraEffects.triggerChain(
+          result.explosions.length,
+          result.explosions.length + result.bugsEliminated
+        );
       }
+      for (const el of result.eliminations) {
+        this.particles.emitBugEliminated(el.x, el.y, density);
+      }
+
       if (result.featureHit) {
         this.featureHitNotice = true;
         this.lastEventLabel = 'Isso não era um bug (-200 pts)';
@@ -281,6 +326,11 @@ export class BoardScene extends Phaser.Scene {
         }
         this.emitState();
       }
+    }
+
+    const shake = this.cameraEffects.getShakeOffset();
+    if (this.cameras?.main) {
+      this.cameras.main.setScroll(-shake.x, -shake.y);
     }
 
     this.redrawDynamic();
@@ -534,6 +584,34 @@ export class BoardScene extends Phaser.Scene {
       fx.lineStyle(Math.max(2, 4 * scale * (1 - progress * 0.5)), COLORS.sparkOrange, alpha);
       fx.strokeEllipse(p.x, p.y, rx * 2, ry * 2);
     }
+
+    // Purely visual thematic particles (sparks, smoke, bolts, duck feathers)
+    this.particles.forEachActive((p) => {
+      const ratio = 1 - p.life / p.maxLife;
+      const scr = boardToScreen(p.x, p.y, this.layout);
+      const py = scr.y - p.z * 26 * scale;
+      const sz = p.size * scale;
+
+      if (p.kind === 'smoke') {
+        const radius = sz * (0.7 + (1 - ratio) * 0.8);
+        fx.fillStyle(COLORS.smokeGray, ratio * 0.65);
+        fx.fillCircle(scr.x, py, radius);
+      } else if (p.kind === 'spark') {
+        fx.fillStyle(COLORS.sparkOrange, Math.min(1, ratio * 1.15));
+        fx.fillCircle(scr.x, py, Math.max(1.5, sz * 0.65));
+      } else if (p.kind === 'feather') {
+        fx.fillStyle(COLORS.duckYellow, ratio * 0.95);
+        fx.lineStyle(Math.max(1, 1.2 * scale), COLORS.componentBlack, ratio * 0.7);
+        fx.fillEllipse(scr.x, py, sz * 1.6, sz * 0.8);
+        fx.strokeEllipse(scr.x, py, sz * 1.6, sz * 0.8);
+      } else {
+        // Metallic bolt
+        fx.fillStyle(COLORS.metalLight, ratio * 0.95);
+        fx.lineStyle(Math.max(1, 1.2 * scale), COLORS.componentBlack, ratio * 0.85);
+        fx.fillRect(scr.x - sz * 0.5, py - sz * 0.5, sz, sz * 0.85);
+        fx.strokeRect(scr.x - sz * 0.5, py - sz * 0.5, sz, sz * 0.85);
+      }
+    });
   }
 
   drawDashedLine(g, x1, y1, x2, y2, color, alpha, dash) {

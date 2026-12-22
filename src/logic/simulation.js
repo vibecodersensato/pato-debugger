@@ -271,6 +271,7 @@ function finishFlight(sim) {
 
 function resolveBorderCollisions(duck, cols, rows, events) {
   const r = duck.radius;
+  const speed = Math.hypot(duck.vx, duck.vy);
   if (duck.x - r < 0) {
     duck.x = r;
     if (duck.vx < 0) {
@@ -278,6 +279,7 @@ function resolveBorderCollisions(duck, cols, rows, events) {
       duck.vy *= BOUNCE_RESTITUTION;
       events.bounced = true;
       events.hitType = 'border';
+      events.impacts.push({ x: duck.x, y: duck.y, speed, hitType: 'border' });
     }
   } else if (duck.x + r > cols) {
     duck.x = cols - r;
@@ -286,6 +288,7 @@ function resolveBorderCollisions(duck, cols, rows, events) {
       duck.vy *= BOUNCE_RESTITUTION;
       events.bounced = true;
       events.hitType = 'border';
+      events.impacts.push({ x: duck.x, y: duck.y, speed, hitType: 'border' });
     }
   }
 
@@ -296,6 +299,7 @@ function resolveBorderCollisions(duck, cols, rows, events) {
       duck.vx *= BOUNCE_RESTITUTION;
       events.bounced = true;
       events.hitType = 'border';
+      events.impacts.push({ x: duck.x, y: duck.y, speed, hitType: 'border' });
     }
   } else if (duck.y + r > rows) {
     duck.y = rows - r;
@@ -304,6 +308,7 @@ function resolveBorderCollisions(duck, cols, rows, events) {
       duck.vx *= BOUNCE_RESTITUTION;
       events.bounced = true;
       events.hitType = 'border';
+      events.impacts.push({ x: duck.x, y: duck.y, speed, hitType: 'border' });
     }
   }
 }
@@ -362,10 +367,12 @@ function resolveSolidBoxCollisions(duck, boxes, hitType, events) {
     const { nx, ny } = contact;
     const vn = duck.vx * nx + duck.vy * ny;
     if (vn < 0) {
+      const speed = Math.hypot(duck.vx, duck.vy);
       duck.vx = (duck.vx - 2 * vn * nx) * BOUNCE_RESTITUTION;
       duck.vy = (duck.vy - 2 * vn * ny) * BOUNCE_RESTITUTION;
       events.bounced = true;
       events.hitType = hitType;
+      events.impacts.push({ x: duck.x, y: duck.y, speed, hitType });
     }
   }
 }
@@ -395,6 +402,7 @@ function resolveKeyCollisions(duck, keys, events) {
     }
     events.bounced = true;
     events.hitType = 'key';
+    events.impacts.push({ x: duck.x, y: duck.y, speed: KEY_BOUNCE_SPEED, hitType: 'key' });
   }
 }
 
@@ -411,6 +419,7 @@ function applyHitToEntity(sim, ent, events) {
     ent.alive = false;
     sim.launchStats.bugsEliminated += 1;
     events.bugsEliminated += 1;
+    events.eliminations.push({ x: ent.x, y: ent.y, type: ent.type });
   } else {
     ent.damaged = true;
     events.bugsDamaged += 1;
@@ -482,6 +491,7 @@ function resolveCapacitorCollisions(sim, events) {
         triggerExplosionChain(sim, cap, events);
       } else {
         events.hitType = 'capacitor';
+        events.impacts.push({ x: duck.x, y: duck.y, speed: impactSpeed, hitType: 'capacitor' });
       }
     }
   }
@@ -515,6 +525,7 @@ function resolveEntityCollisions(sim, events) {
       }
 
       events.bounced = true;
+      events.impacts.push({ x: duck.x, y: duck.y, speed: impactSpeed, hitType: ent.type });
       if (ent.type === 'feature') {
         applyHitToEntity(sim, ent, events);
         events.hitType = 'feature';
@@ -553,7 +564,9 @@ export function stepFixed(sim, dt = FIXED_DT) {
   const events = {
     bounced: false,
     hitType: null,
+    impacts: [],
     explosions: [],
+    eliminations: [],
     bugsEliminated: 0,
     bugsDamaged: 0,
     featureHit: false,
@@ -623,7 +636,9 @@ export function stepSimulation(sim, deltaSeconds) {
   sim.accumulator += Math.min(0.1, Math.max(0, deltaSeconds));
   const summary = {
     bounces: 0,
+    impacts: [],
     explosions: [],
+    eliminations: [],
     bugsEliminated: 0,
     bugsDamaged: 0,
     featureHit: false,
@@ -635,7 +650,9 @@ export function stepSimulation(sim, deltaSeconds) {
     sim.accumulator -= FIXED_DT;
     const ev = stepFixed(sim, FIXED_DT);
     if (ev.bounced) summary.bounces += 1;
+    if (ev.impacts.length > 0) summary.impacts.push(...ev.impacts);
     if (ev.explosions.length > 0) summary.explosions.push(...ev.explosions);
+    if (ev.eliminations.length > 0) summary.eliminations.push(...ev.eliminations);
     summary.bugsEliminated += ev.bugsEliminated;
     summary.bugsDamaged += ev.bugsDamaged;
     if (ev.featureHit) summary.featureHit = true;
