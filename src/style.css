@@ -33,6 +33,8 @@
   --color-gold-text: #7c5800;
   --color-button-shadow: #181c1a;
   --color-hud-backdrop: rgba(248, 250, 246, 0.94);
+  --color-quote-bg: #081a21;
+  --color-quote-fg: #eff1ed;
 
   /* Tipografia */
   --font-display: 'Fredoka', system-ui, sans-serif;
@@ -154,6 +156,7 @@ body {
   display: flex;
   align-items: center;
   gap: var(--gutter-sm);
+  flex-wrap: wrap;
   pointer-events: auto;
 }
 
@@ -201,6 +204,20 @@ body {
   color: var(--component-black);
   font-family: var(--font-display);
   font-size: 15px;
+}
+
+.hud-stat-bug {
+  background: var(--bug-purple);
+  border-color: var(--component-black);
+  color: #ffffff;
+  font-family: var(--font-display);
+  font-size: 14px;
+}
+
+.hud-stat-score {
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--color-gold-text);
 }
 
 .btn {
@@ -305,6 +322,119 @@ body {
   color: var(--color-gold-text);
 }
 
+.hud-status-badge.is-error {
+  background: var(--color-error-container);
+  color: var(--color-on-error-container);
+  border-color: var(--color-error);
+}
+
+/* Result modal */
+.result-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--gutter-md);
+  background: rgba(8, 26, 33, 0.72);
+  pointer-events: auto;
+  z-index: 20;
+}
+
+.result-backdrop[hidden] {
+  display: none;
+}
+
+.result-card {
+  width: 100%;
+  max-width: 380px;
+  background: var(--color-surface);
+  color: var(--color-on-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-bottom: 5px solid var(--color-outline-variant);
+  border-radius: var(--radius-lg);
+  padding: var(--gutter-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter-md);
+  text-align: center;
+}
+
+.result-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 34px;
+  font-weight: 700;
+}
+
+.result-stars {
+  display: flex;
+  justify-content: center;
+  gap: var(--gutter-sm);
+}
+
+.result-star {
+  font-size: 36px;
+  line-height: 1;
+}
+
+.result-star.is-earned {
+  color: var(--trace-gold);
+}
+
+.result-star.is-empty {
+  color: var(--color-outline-variant);
+}
+
+.result-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gutter-xs);
+  background: var(--color-surface-container);
+  border-radius: var(--radius-md);
+  padding: var(--gutter-sm) var(--gutter-md);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-summary > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--gutter-sm);
+}
+
+.result-total {
+  border-top: 1px solid var(--color-outline-variant);
+  padding-top: var(--gutter-xs);
+  margin-top: var(--gutter-xs);
+  font-family: var(--font-display);
+  font-size: 18px;
+  color: var(--color-gold-text);
+}
+
+.result-goals {
+  font-size: 12px;
+  color: var(--color-on-surface-variant);
+}
+
+.result-quote {
+  margin: 0;
+  background: var(--color-quote-bg);
+  color: var(--color-quote-fg);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 19px;
+  border-radius: var(--radius-sm);
+  padding: var(--gutter-sm) var(--gutter-md);
+}
+
+.result-action {
+  width: 100%;
+  height: 48px;
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
@@ -333,6 +463,11 @@ body {
 
   .brand-pill {
     padding: 4px;
+  }
+
+  .hud-stat {
+    padding: 4px 10px;
+    font-size: 12px;
   }
 
   .hud-hint {

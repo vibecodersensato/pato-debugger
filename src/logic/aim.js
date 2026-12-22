@@ -106,7 +106,29 @@ function rayIntersectAabb(ox, oy, dx, dy, minX, minY, maxX, maxY) {
   return { t: tMin, normalX, normalY };
 }
 
-export function raycastFirstHit(origin, angle, cols, rows, heatsinks = [], maxDistance = 24) {
+function rayIntersectCircle(ox, oy, dx, dy, cx, cy, radius) {
+  const fx = ox - cx;
+  const fy = oy - cy;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - radius * radius;
+  const disc = b * b - 4 * c;
+  if (disc < 0) return null;
+
+  const sqrtDisc = Math.sqrt(disc);
+  const t = (-b - sqrtDisc) / 2;
+  if (t <= 1e-6) return null;
+
+  const hx = ox + dx * t;
+  const hy = oy + dy * t;
+  const len = Math.hypot(hx - cx, hy - cy) || 1;
+  return {
+    t,
+    normalX: (hx - cx) / len,
+    normalY: (hy - cy) / len,
+  };
+}
+
+export function raycastFirstHit(origin, angle, cols, rows, obstacles = [], maxDistance = 24) {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   let best = {
@@ -118,7 +140,13 @@ export function raycastFirstHit(origin, angle, cols, rows, heatsinks = [], maxDi
     hitType: 'none',
   };
 
-  // Board inner walls (distance to center of duck)
+  const obs = Array.isArray(obstacles) ? { heatsinks: obstacles } : obstacles ?? {};
+  const heatsinks = obs.heatsinks ?? [];
+  const keys = obs.keys ?? [];
+  const fans = obs.fans ?? [];
+  const capacitors = obs.capacitors ?? [];
+  const entities = obs.entities ?? [];
+
   const candidates = [];
   if (dx < -1e-9) {
     const t = (DUCK_RADIUS - origin.x) / dx;
@@ -135,20 +163,41 @@ export function raycastFirstHit(origin, angle, cols, rows, heatsinks = [], maxDi
     if (t > 1e-6) candidates.push({ t, normalX: 0, normalY: -1, hitType: 'border' });
   }
 
-  for (const hs of heatsinks) {
-    const hit = rayIntersectAabb(
-      origin.x,
-      origin.y,
-      dx,
-      dy,
-      hs.x - DUCK_RADIUS,
-      hs.y - DUCK_RADIUS,
-      hs.x + hs.w + DUCK_RADIUS,
-      hs.y + hs.h + DUCK_RADIUS
-    );
-    if (hit) {
-      candidates.push({ ...hit, hitType: 'heatsink' });
+  const pushBoxes = (boxes, hitType) => {
+    for (const box of boxes) {
+      const hit = rayIntersectAabb(
+        origin.x,
+        origin.y,
+        dx,
+        dy,
+        box.x - DUCK_RADIUS,
+        box.y - DUCK_RADIUS,
+        box.x + (box.w ?? 1) + DUCK_RADIUS,
+        box.y + (box.h ?? 1) + DUCK_RADIUS
+      );
+      if (hit) candidates.push({ ...hit, hitType });
     }
+  };
+
+  pushBoxes(heatsinks, 'heatsink');
+  pushBoxes(keys, 'key');
+  pushBoxes(fans, 'fan');
+
+  for (const cap of capacitors) {
+    if (cap.intact === false) continue;
+    const cx = cap.cx ?? cap.x + 0.5;
+    const cy = cap.cy ?? cap.y + 0.5;
+    const r = (cap.radius ?? 0.42) + DUCK_RADIUS;
+    const hit = rayIntersectCircle(origin.x, origin.y, dx, dy, cx, cy, r);
+    if (hit) candidates.push({ ...hit, hitType: 'capacitor' });
+  }
+
+  for (const ent of entities) {
+    if (ent.alive === false) continue;
+    if (ent.type === 'intermittent' && ent.visible === false) continue;
+    const r = (ent.radius ?? 0.38) + DUCK_RADIUS;
+    const hit = rayIntersectCircle(origin.x, origin.y, dx, dy, ent.x, ent.y, r);
+    if (hit) candidates.push({ ...hit, hitType: ent.type });
   }
 
   for (const c of candidates) {
