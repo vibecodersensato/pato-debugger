@@ -1,11 +1,14 @@
 import Phaser from 'phaser';
 import './style.css';
 import { BoardScene } from './scenes/board-scene.js';
+import { mountHud } from './ui/hud.js';
 
 const root = document.getElementById('game-root');
 
 export function createGame() {
   const boardScene = new BoardScene();
+  mountHud(boardScene);
+
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: root,
