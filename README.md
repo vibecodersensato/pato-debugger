@@ -8,6 +8,10 @@ Um jogo gratuito de física em visão isométrica de ângulo único, em portugu�
 - **Caçador de recordes:** quer encontrar o lançamento perfeito, provocar a maior reação em cadeia e superar a própria marca.
 - **Autor de fases novas:** quer criar novas fases e confirmar que todas têm solução válida antes de publicar.
 
+## Como é feito
+
+Jogo web estático construído em **JavaScript** com **Phaser 4** (física **Matter** integrada), empacotado com **Vite**, testado com **Vitest** e publicado gratuitamente no **GitHub Pages** via **GitHub Actions**. Funciona direto no navegador (celular, tablet e computador) e continua jogável offline após o primeiro carregamento, guardando estrelas e recordes apenas no próprio aparelho.
+
 ## Este projeto foi criado com Urdume
 
 <a href="https://github.com/gustavoguanabara/urdume"><picture><source media="(prefers-color-scheme: dark)" srcset="urdume/imgs/urdume-flat-light.png"><img src="urdume/imgs/urdume-flat-dark.png" width="80" align="left" alt="Símbolo do Urdume"></picture></a>
