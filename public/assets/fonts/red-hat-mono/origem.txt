@@ -1,0 +1,6 @@
+Família: Red Hat Mono
+Origem: Google Fonts (fonts.googleapis.com)
+Formato: woff2
+Pesos: 500
+Subconjuntos: latin-ext, latin
+Licença: OFL.txt
