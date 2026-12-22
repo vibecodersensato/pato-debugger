@@ -20,7 +20,10 @@ function getEffectiveTheme() {
 }
 
 export function mountHud(boardScene) {
-  const layer = createElement('div', 'hud-layer', { role: 'region', 'aria-label': 'Controles do jogo' });
+  const layer = createElement('div', 'hud-layer', {
+    role: 'region',
+    'aria-label': 'Controles do jogo',
+  });
 
   // Top bar
   const top = createElement('header', 'hud-top');
@@ -40,13 +43,28 @@ export function mountHud(boardScene) {
   ducksText.textContent = '5 patos';
   ducksBadge.append(ducksText);
 
+  const bugsBadge = createElement('div', 'hud-stat hud-stat-bug', {
+    'aria-live': 'polite',
+    'aria-label': 'Bugs restantes',
+  });
+  bugsBadge.append(createIcon('bug_report'));
+  const bugsText = createElement('span');
+  bugsText.textContent = '3 bugs';
+  bugsBadge.append(bugsText);
+
+  const scoreBadge = createElement('div', 'hud-stat hud-stat-score', {
+    'aria-live': 'polite',
+    'aria-label': 'Pontuação atual',
+  });
+  scoreBadge.textContent = '0 pts';
+
   const forceBadge = createElement('div', 'hud-stat', {
     'aria-live': 'polite',
     'aria-label': 'Nível de força',
   });
-  forceBadge.textContent = 'Força 12/20';
+  forceBadge.textContent = 'Força 14/20';
 
-  leftGroup.append(brand, ducksBadge, forceBadge);
+  leftGroup.append(brand, ducksBadge, bugsBadge, scoreBadge, forceBadge);
 
   const rightGroup = createElement('div', 'hud-group');
 
@@ -110,7 +128,43 @@ export function mountHud(boardScene) {
   statusBadge.textContent = 'Pronto para lançar';
 
   bottom.append(hint, statusBadge);
-  layer.append(top, bottom);
+
+  // Result overlay card (victory / defeat)
+  const resultBackdrop = createElement('div', 'result-backdrop', {
+    role: 'dialog',
+    'aria-modal': 'true',
+    'aria-labelledby': 'result-title',
+    hidden: 'true',
+  });
+  const resultCard = createElement('div', 'result-card');
+  const resultTitle = createElement('h2', 'result-title', { id: 'result-title' });
+  const resultStars = createElement('div', 'result-stars', { 'aria-live': 'polite' });
+  const resultSummary = createElement('div', 'result-summary');
+  const resultGoals = createElement('div', 'result-goals');
+  const resultQuote = createElement('p', 'result-quote');
+  const resultRetryBtn = createElement('button', 'btn btn-primary result-action', {
+    type: 'button',
+  });
+  resultRetryBtn.append(createIcon('refresh'));
+  const retryText = createElement('span');
+  retryText.textContent = 'Jogar novamente';
+  resultRetryBtn.append(retryText);
+  resultRetryBtn.addEventListener('click', () => {
+    boardScene.resetBoard();
+    resultRetryBtn.blur();
+  });
+
+  resultCard.append(
+    resultTitle,
+    resultStars,
+    resultSummary,
+    resultGoals,
+    resultQuote,
+    resultRetryBtn
+  );
+  resultBackdrop.append(resultCard);
+
+  layer.append(top, bottom, resultBackdrop);
   document.body.append(layer);
 
   // Keyboard controls
@@ -145,15 +199,19 @@ export function mountHud(boardScene) {
 
   boardScene.onStateChange = (state) => {
     ducksText.textContent = state.ducksRemaining === 1 ? '1 pato' : `${state.ducksRemaining} patos`;
+    bugsText.textContent = state.remainingBugs === 1 ? '1 bug' : `${state.remainingBugs} bugs`;
+    scoreBadge.textContent = `${state.score} pts`;
     forceBadge.textContent =
       state.forceLevel > 0 ? `Força ${state.forceLevel}/20` : 'Força mínima';
 
     size10Btn.setAttribute('aria-pressed', String(state.boardKey === '10x10'));
     size14Btn.setAttribute('aria-pressed', String(state.boardKey === '14x14'));
 
+    statusBadge.classList.toggle('is-error', Boolean(state.featureHitNotice));
+
     if (state.lastEventLabel) {
       statusBadge.textContent = state.lastEventLabel;
-      statusBadge.classList.toggle('is-gold', state.phase === 'flying');
+      statusBadge.classList.toggle('is-gold', state.phase === 'flying' && !state.featureHitNotice);
     } else if (state.phase === 'flying') {
       statusBadge.textContent = `Em movimento · ${state.bounces} quique(s)`;
       statusBadge.classList.add('is-gold');
@@ -165,6 +223,44 @@ export function mountHud(boardScene) {
         ? 'Marca da última mira visível'
         : 'Pronto para lançar';
       statusBadge.classList.remove('is-gold');
+    }
+
+    const showResult = (state.phase === 'won' || state.phase === 'lost') && state.boardResult;
+    if (showResult) {
+      const res = state.boardResult;
+      resultBackdrop.hidden = false;
+      resultTitle.textContent = res.cleared ? 'Placa limpa!' : 'Patos esgotados';
+
+      resultStars.innerHTML = '';
+      resultStars.setAttribute('aria-label', `${res.stars} de 3 estrelas`);
+      for (let i = 1; i <= 3; i++) {
+        const star = createIcon('star');
+        star.classList.add('result-star', i <= res.stars ? 'is-earned' : 'is-empty');
+        resultStars.append(star);
+      }
+
+      if (res.cleared) {
+        resultSummary.innerHTML =
+          `<div><span>Pontos das jogadas</span><strong>${state.score} pts</strong></div>` +
+          `<div><span>Bônus de patos (${res.ducksRemaining} × 250)</span><strong>+${res.ducksBonus} pts</strong></div>` +
+          `<div class="result-total"><span>Total final</span><strong>${res.finalScore} pts</strong></div>`;
+        resultQuote.textContent = '"Sem bugs na placa. Pode subir pra produção."';
+      } else {
+        const leftLabel =
+          state.remainingBugs === 1 ? 'Faltou 1 bug na placa.' : `Faltaram ${state.remainingBugs} bugs na placa.`;
+        resultSummary.innerHTML =
+          `<div><span>Situação</span><strong>${leftLabel}</strong></div>` +
+          `<div class="result-total"><span>Pontos acumulados</span><strong>${res.finalScore} pts</strong></div>`;
+        resultQuote.textContent = '"Na minha máquina passava. Tenta de novo!"';
+      }
+
+      if (state.goals) {
+        resultGoals.textContent = `Metas: limpar a placa · até ${state.goals.ducksUsedMax} patos · mínimo ${state.goals.scoreMin} pts`;
+      } else {
+        resultGoals.textContent = '';
+      }
+    } else {
+      resultBackdrop.hidden = true;
     }
   };
 
