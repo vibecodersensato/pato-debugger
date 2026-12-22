@@ -1,4 +1,5 @@
 import { DUCK_RADIUS, clampForceLevel, speedForForceLevel } from './aim.js';
+import { applyLaunchScore, computeBoardResult, computeLaunchScore } from './scoring.js';
 
 export const FIXED_DT = 1 / 60;
 export const STOP_SPEED = 0.2;
@@ -14,12 +15,21 @@ export const FAN_RANGE = 3;
 export const FAN_ACCEL = 18;
 export const PASTE_EXTRA_FRICTION_RATE = FRICTION_RATE * 4.5;
 
+export const BUG_MIN_HIT_SPEED = 1.5;
+export const ENTITY_RADIUS = 0.38;
+export const INTERMITTENT_PERIOD = 2;
+export const HIT_COOLDOWN_SECONDS = 0.12;
+
 export const FAN_DIR_VECTORS = {
   N: { x: 0, y: -1 },
   S: { x: 0, y: 1 },
   E: { x: 1, y: 0 },
   W: { x: -1, y: 0 },
 };
+
+export function isBugType(type) {
+  return type === 'common' || type === 'stubborn' || type === 'intermittent';
+}
 
 function buildCapacitors(list = []) {
   return list.map((c, idx) => ({
@@ -63,6 +73,38 @@ function buildThermalPastes(list = []) {
   }));
 }
 
+function buildEntities(list = []) {
+  return list.map((e, idx) => {
+    const type = e.type ?? 'common';
+    const maxHp = type === 'stubborn' ? 2 : type === 'feature' ? Infinity : 1;
+    const startsVisible = e.startsVisible !== false;
+    return {
+      id: e.id ?? `ent-${idx}`,
+      type,
+      x: e.x,
+      y: e.y,
+      radius: e.radius ?? ENTITY_RADIUS,
+      hp: maxHp,
+      maxHp,
+      alive: true,
+      damaged: false,
+      startsVisible,
+      visible: type === 'intermittent' ? startsVisible : true,
+      hitCooldown: 0,
+    };
+  });
+}
+
+export function countRemainingBugs(sim) {
+  let count = 0;
+  for (const e of sim.entities) {
+    if (e.alive && isBugType(e.type)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function getFanAirflowRect(fan) {
   if (fan.dir === 'E') {
     return { x: fan.x + 1, y: fan.y, w: FAN_RANGE, h: 1 };
@@ -80,11 +122,23 @@ function isPointInRect(px, py, rect) {
   return px >= rect.x && px <= rect.x + rect.w && py >= rect.y && py <= rect.y + rect.h;
 }
 
+function updateIntermittentVisibility(sim) {
+  for (const e of sim.entities) {
+    if (!e.alive || e.type !== 'intermittent') continue;
+    if (sim.phase === 'flying') {
+      const phaseIdx = Math.floor((sim.flightTime + 1e-9) / INTERMITTENT_PERIOD);
+      e.visible = e.startsVisible ? phaseIdx % 2 === 0 : phaseIdx % 2 === 1;
+    } else {
+      e.visible = e.startsVisible;
+    }
+  }
+}
+
 export function createSimulation(board) {
   return {
     board,
     ducksRemaining: board.ducksMax ?? 5,
-    phase: 'aiming', // 'aiming' | 'flying' | 'empty'
+    phase: 'aiming', // 'aiming' | 'flying' | 'won' | 'lost' | 'empty'
     duck: {
       x: board.usbPort.x,
       y: board.usbPort.y,
@@ -96,11 +150,15 @@ export function createSimulation(board) {
     keys: buildKeys(board.keys),
     fans: buildFans(board.fans),
     thermalPastes: buildThermalPastes(board.thermalPastes),
+    entities: buildEntities(board.entities),
+    score: 0,
     launchStats: {
       capacitorsExploded: 0,
       bugsEliminated: 0,
       featureHit: false,
     },
+    lastLaunchSummary: null,
+    boardResult: null,
     flightTime: 0,
     lastAim: null,
     bounces: 0,
@@ -120,11 +178,15 @@ export function resetSimulation(sim, nextBoard = sim.board) {
   sim.keys = buildKeys(nextBoard.keys);
   sim.fans = buildFans(nextBoard.fans);
   sim.thermalPastes = buildThermalPastes(nextBoard.thermalPastes);
+  sim.entities = buildEntities(nextBoard.entities);
+  sim.score = 0;
   sim.launchStats = {
     capacitorsExploded: 0,
     bugsEliminated: 0,
     featureHit: false,
   };
+  sim.lastLaunchSummary = null;
+  sim.boardResult = null;
   sim.flightTime = 0;
   sim.lastAim = null;
   sim.bounces = 0;
@@ -149,12 +211,16 @@ export function launchDuck(sim, angle, forceLevel) {
     bugsEliminated: 0,
     featureHit: false,
   };
+  for (const e of sim.entities) {
+    e.hitCooldown = 0;
+  }
   sim.flightTime = 0;
   sim.bounces = 0;
   sim.accumulator = 0;
   sim.phase = 'flying';
   sim.ducksRemaining -= 1;
   sim.lastAim = { angle, forceLevel: level, speed };
+  updateIntermittentVisibility(sim);
 
   return true;
 }
@@ -165,7 +231,42 @@ function finishFlight(sim) {
   sim.duck.x = sim.board.usbPort.x;
   sim.duck.y = sim.board.usbPort.y;
   sim.flightTime = 0;
-  sim.phase = sim.ducksRemaining > 0 ? 'aiming' : 'empty';
+
+  sim.lastLaunchSummary = computeLaunchScore(sim.launchStats);
+  sim.score = applyLaunchScore(sim.score, sim.launchStats);
+
+  const hadBugs = sim.entities.some((e) => isBugType(e.type));
+  const remainingBugs = countRemainingBugs(sim);
+
+  if (hadBugs && remainingBugs === 0) {
+    sim.phase = 'won';
+    sim.boardResult = computeBoardResult({
+      mode: sim.board.mode ?? 'campaign',
+      accumulatedScore: sim.score,
+      ducksMax: sim.board.ducksMax ?? 5,
+      ducksRemaining: sim.ducksRemaining,
+      goals: sim.board.goals ?? {},
+      cleared: true,
+    });
+  } else if (sim.ducksRemaining === 0) {
+    if (hadBugs) {
+      sim.phase = 'lost';
+      sim.boardResult = computeBoardResult({
+        mode: sim.board.mode ?? 'campaign',
+        accumulatedScore: sim.score,
+        ducksMax: sim.board.ducksMax ?? 5,
+        ducksRemaining: 0,
+        goals: sim.board.goals ?? {},
+        cleared: false,
+      });
+    } else {
+      sim.phase = 'empty';
+    }
+  } else {
+    sim.phase = 'aiming';
+  }
+
+  updateIntermittentVisibility(sim);
 }
 
 function resolveBorderCollisions(duck, cols, rows, events) {
@@ -297,6 +398,25 @@ function resolveKeyCollisions(duck, keys, events) {
   }
 }
 
+function applyHitToEntity(sim, ent, events) {
+  if (!ent.alive) return;
+  if (ent.type === 'feature') {
+    sim.launchStats.featureHit = true;
+    events.featureHit = true;
+    return;
+  }
+
+  ent.hp -= 1;
+  if (ent.hp <= 0) {
+    ent.alive = false;
+    sim.launchStats.bugsEliminated += 1;
+    events.bugsEliminated += 1;
+  } else {
+    ent.damaged = true;
+    events.bugsDamaged += 1;
+  }
+}
+
 function triggerExplosionChain(sim, firstCap, events) {
   const queue = [];
   firstCap.intact = false;
@@ -311,6 +431,14 @@ function triggerExplosionChain(sim, firstCap, events) {
       y: cap.cy,
       radius: EXPLOSION_RADIUS,
     });
+
+    for (const ent of sim.entities) {
+      if (!ent.alive) continue;
+      const dist = Math.hypot(ent.x - cap.cx, ent.y - cap.cy);
+      if (dist <= EXPLOSION_RADIUS + 1e-6) {
+        applyHitToEntity(sim, ent, events);
+      }
+    }
 
     for (const other of sim.capacitors) {
       if (!other.intact) continue;
@@ -359,6 +487,48 @@ function resolveCapacitorCollisions(sim, events) {
   }
 }
 
+function resolveEntityCollisions(sim, events) {
+  const duck = sim.duck;
+  for (const ent of sim.entities) {
+    if (!ent.alive) continue;
+    if (ent.type === 'intermittent' && !ent.visible) continue;
+
+    const dx = duck.x - ent.x;
+    const dy = duck.y - ent.y;
+    const minDist = duck.radius + ent.radius;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < minDist * minDist) {
+      const impactSpeed = Math.hypot(duck.vx, duck.vy);
+      const dist = Math.sqrt(distSq);
+      const nx = dist > 1e-6 ? dx / dist : 1;
+      const ny = dist > 1e-6 ? dy / dist : 0;
+      const overlap = minDist - dist;
+
+      duck.x += nx * overlap;
+      duck.y += ny * overlap;
+
+      const vn = duck.vx * nx + duck.vy * ny;
+      if (vn < 0) {
+        duck.vx = (duck.vx - 2 * vn * nx) * BOUNCE_RESTITUTION;
+        duck.vy = (duck.vy - 2 * vn * ny) * BOUNCE_RESTITUTION;
+      }
+
+      events.bounced = true;
+      if (ent.type === 'feature') {
+        applyHitToEntity(sim, ent, events);
+        events.hitType = 'feature';
+      } else if (impactSpeed >= BUG_MIN_HIT_SPEED - 1e-6 && ent.hitCooldown <= 0) {
+        ent.hitCooldown = HIT_COOLDOWN_SECONDS;
+        applyHitToEntity(sim, ent, events);
+        events.hitType = ent.alive ? 'bug-damaged' : 'bug-eliminated';
+      } else {
+        events.hitType = 'bug-weak';
+      }
+    }
+  }
+}
+
 function applyFanForces(duck, fans, subDt) {
   for (const fan of fans) {
     const zone = getFanAirflowRect(fan);
@@ -384,6 +554,9 @@ export function stepFixed(sim, dt = FIXED_DT) {
     bounced: false,
     hitType: null,
     explosions: [],
+    bugsEliminated: 0,
+    bugsDamaged: 0,
+    featureHit: false,
     ended: false,
     reason: null,
   };
@@ -392,6 +565,8 @@ export function stepFixed(sim, dt = FIXED_DT) {
   }
 
   sim.flightTime += dt;
+  updateIntermittentVisibility(sim);
+
   const speed = Math.hypot(sim.duck.vx, sim.duck.vy);
   const substeps = Math.max(1, Math.ceil((speed * dt) / (sim.duck.radius * 0.4)));
   const subDt = dt / substeps;
@@ -399,6 +574,12 @@ export function stepFixed(sim, dt = FIXED_DT) {
   const pasteDamping = Math.exp(-PASTE_EXTRA_FRICTION_RATE * subDt);
 
   for (let i = 0; i < substeps; i++) {
+    for (const ent of sim.entities) {
+      if (ent.hitCooldown > 0) {
+        ent.hitCooldown = Math.max(0, ent.hitCooldown - subDt);
+      }
+    }
+
     applyFanForces(sim.duck, sim.fans, subDt);
 
     sim.duck.x += sim.duck.vx * subDt;
@@ -409,6 +590,7 @@ export function stepFixed(sim, dt = FIXED_DT) {
     resolveSolidBoxCollisions(sim.duck, sim.fans, 'fan', events);
     resolveKeyCollisions(sim.duck, sim.keys, events);
     resolveCapacitorCollisions(sim, events);
+    resolveEntityCollisions(sim, events);
 
     sim.duck.vx *= baseDamping;
     sim.duck.vy *= baseDamping;
@@ -439,13 +621,24 @@ export function stepFixed(sim, dt = FIXED_DT) {
 
 export function stepSimulation(sim, deltaSeconds) {
   sim.accumulator += Math.min(0.1, Math.max(0, deltaSeconds));
-  const summary = { bounces: 0, explosions: [], ended: false, reason: null };
+  const summary = {
+    bounces: 0,
+    explosions: [],
+    bugsEliminated: 0,
+    bugsDamaged: 0,
+    featureHit: false,
+    ended: false,
+    reason: null,
+  };
 
   while (sim.accumulator >= FIXED_DT) {
     sim.accumulator -= FIXED_DT;
     const ev = stepFixed(sim, FIXED_DT);
     if (ev.bounced) summary.bounces += 1;
     if (ev.explosions.length > 0) summary.explosions.push(...ev.explosions);
+    summary.bugsEliminated += ev.bugsEliminated;
+    summary.bugsDamaged += ev.bugsDamaged;
+    if (ev.featureHit) summary.featureHit = true;
     if (ev.ended) {
       summary.ended = true;
       summary.reason = ev.reason;
